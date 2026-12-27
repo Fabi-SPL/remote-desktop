@@ -79,8 +79,10 @@ Flags and environment:
 venv\Scripts\python host\server.py --port 8080 --fps 30
 venv\Scripts\python host\server.py --no-https        REM plain HTTP, breaks mic capture
 set PORT=9000                                        REM default port, read by argparse
-set KELED_REMOTE_HOST=my-host.tailnet.ts.net         REM display only, used by the .bat banners
+set KELED_REMOTE_HOST=my-host.tailnet.ts.net         REM the name you open the server by, if it is not an IP address
 ```
+
+The server answers under an IP address, `localhost`, the machine's own name and the one name in `KELED_REMOTE_HOST`. Under any other name it answers 403 and says how to add it. For the autostart entry, set the name once with `setx KELED_REMOTE_HOST my-host.tailnet.ts.net` and log in again.
 
 Microphone passthrough needs [VB-Cable](https://vb-audio.com/Cable/) installed, so that the host has a `CABLE Input` playback device to write the browser's audio into. Everything else works without it. `install-autostart.bat` registers a logon Task Scheduler entry if you want the host running headless, and `uninstall-autostart.bat` removes it.
 
@@ -92,14 +94,15 @@ This is a working prototype that I use, not a finished product. Being specific a
 
 - **It does not hit its latency target.** The last measured aiortc session captured at 30.0 fps and delivered 8.6 fps to the browser, with 42.5 ms spent inside `recv()` and a 70.4 ms pipeline gap per frame. Video is watchable and input feels close to immediate at lower resolutions, but 1080p30 is not there. The remaining bottleneck is the Python RTP send path, which is exactly why `host_gst/` exists.
 - **`host_gst/` is unfinished.** The pipeline builds, the SDP exchange completes and the send path attaches. It has no requirements file, no install script and no fallback if a GStreamer element is missing.
-- **There is no authentication.** None at all. Anyone who can reach port 8080 gets full keyboard and mouse control of the machine. I only ever run it inside a Tailscale tailnet, and that tailnet is the entire security model. Do not port-forward this.
+- **There is no authentication.** None at all. Anyone who can reach port 8080 gets full keyboard and mouse control of the machine. I only ever run it inside a Tailscale tailnet, and that tailnet is what keeps other people out. Do not port-forward this.
+- **Other websites are kept out, other programs are not.** A tailnet does not stop a website you have open in the same browser. It can open a WebSocket to this machine, in newer Chromium versions after a question to you, so the server has to check who is asking. Both hosts accept only the page they serve themselves (`shared/own_page.py`), and that page cannot be shown in a frame elsewhere. A program inside the tailnet can still write its own headers and connect, because there is no login.
 - **Hardcoded values that should be configuration:** bitrate at 3 Mbps and GOP at 120 in `host/nvenc_patch.py`, 8 Mbps in `host_gst/gst_pipeline.py`, MTU 1200, monitor index 0 on every new connection, and the VB-Cable device name as the literal string `CABLE Input`.
 - **`start.bat` advertises a `--bitrate` flag that `server.py` never implemented.** Left visible rather than quietly deleted, because it is the kind of drift a reviewer should expect to find.
 - **Windows only, structurally.** dxcam, SendInput, GetCursorInfo, winmm, d3d11screencapturesrc and wasapi2sink all have to be replaced for any other platform.
 - **Never tested off my own LAN and tailnet.** One STUN server is configured and there is no TURN, so anything behind symmetric NAT is unexplored. Trickle ICE is not implemented either; the server waits up to 5 seconds for a full gather before answering.
 - **Audio is one direction.** Browser microphone reaches the host. Host audio does not come back.
 - **Monitor switching tears down and rebuilds the capture device**, which stalls the aiortc path visibly for a moment.
-- **No tests.** Diagnosis was done with the `/diag` endpoint, the timing counters in `ScreenCaptureTrack.timing_report()` and reading server logs.
+- **Hardly any tests.** `venv\Scripts\python -m unittest discover tests` starts both hosts with stand-ins for screen, keyboard and sound, and covers only who may connect. Video and input have none. Diagnosis was done with the `/diag` endpoint, the timing counters in `ScreenCaptureTrack.timing_report()` and reading server logs.
 
 [`WRITEUP-756MS.md`](WRITEUP-756MS.md) is the full account of the pacer, written for someone who has not read this repo.
 
