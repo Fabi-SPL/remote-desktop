@@ -15,10 +15,12 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 import aiohttp
 
 HERE = Path(__file__).resolve().parent
+sys.path.append(str(HERE.parent / "shared"))
 NAME = "my-host.tailnet.example"
 STRANGE = "https://strange-website.example"
 ANY_CERT = ssl.create_default_context()
@@ -101,13 +103,14 @@ class OwnPage:
     def test_own_page_connects(self):
         s = self.server
         for address in (f"127.0.0.1:{s.port}", f"localhost:{s.port}",
-                        f"{socket.gethostname()}:{s.port}", f"{NAME}:{s.port}",
+                        f"{socket.gethostname()}:{s.port}",
+                        f"{socket.gethostname()}.local:{s.port}", f"{NAME}:{s.port}",
                         "100.64.0.7:8080", "[fd7a:115c:a1e0::7]:8080"):
             with self.subTest(address):
                 self.assertEqual(s.connect(f"{s.scheme}://{address.lower()}", address), (101, "init"))
 
     def test_own_page_reads_status(self):
-        for path in ("/", "/diag", "/healthz"):
+        for path in ("/", "/index.html", "/diag", "/healthz"):
             with self.subTest(path):
                 self.assertEqual(self.server.get(path)[0], 200)
 
@@ -122,14 +125,21 @@ class OwnPage:
     def test_page_without_an_address_is_refused(self):
         self.refused("null")
         self.refused(None)
+        self.assertEqual(self.server.get("/%77s")[0], 403)
 
     def test_name_pointed_here_by_a_stranger_is_refused(self):
-        address = f"strange-website.example:{self.server.port}"
-        self.refused(f"{self.scheme}://{address}", address)
-        self.assertEqual(self.server.get("/diag", Host=address)[0], 403)
+        for name in ("strange-website.example", f"{NAME}.strange-website.example",
+                     "localhost.strange-website.example"):
+            address = f"{name}:{self.server.port}"
+            with self.subTest(name):
+                self.refused(f"{self.scheme}://{address}", address)
+                for path in ("/", "/index.html", "/diag", "/healthz"):
+                    status, _, text = self.server.get(path, Host=address)
+                    self.assertEqual(status, 403)
+                    self.assertIn("KELED_REMOTE_HOST", text)
 
-    def test_status_is_closed_to_other_websites(self):
-        for path in ("/diag", "/healthz"):
+    def test_server_is_closed_to_other_websites(self):
+        for path in ("/", "/index.html", "/diag", "/healthz"):
             with self.subTest(path):
                 self.assertIsNone(self.server.get(path)[1].get("Access-Control-Allow-Origin"))
                 status, _, text = self.server.get(path, Origin=STRANGE)
@@ -137,8 +147,10 @@ class OwnPage:
                 self.assertNotIn("uptime_sec", text)
 
     def test_page_cannot_be_framed(self):
-        self.assertIn("frame-ancestors 'none'",
-                      self.server.get("/")[1].get("Content-Security-Policy", ""))
+        for path in ("/", "/index.html", "/diag", "/healthz"):
+            with self.subTest(path):
+                self.assertIn("frame-ancestors 'none'",
+                              self.server.get(path)[1].get("Content-Security-Policy", ""))
 
 
 class HostHttp(OwnPage, unittest.TestCase):
@@ -146,6 +158,11 @@ class HostHttp(OwnPage, unittest.TestCase):
 
     def test_proxy_that_ends_tls_connects(self):
         self.assertEqual(self.server.connect(f"https://{NAME}", NAME), (101, "init"))
+
+    def test_https_server_on_this_machine_is_refused(self):
+        for name in ("localhost", "127.0.0.1", socket.gethostname().lower()):
+            with self.subTest(name):
+                self.refused(f"https://{name}", name)
 
 
 class HostHttps(OwnPage, unittest.TestCase):
@@ -161,6 +178,42 @@ class GstHttp(OwnPage, unittest.TestCase):
 
 class GstHttps(OwnPage, unittest.TestCase):
     folder, scheme = "host_gst", "https"
+
+
+class Names(unittest.TestCase):
+    """The names a server may be opened by, without starting one."""
+
+    def known(self, host, machine="my-pc", remote=""):
+        import own_page
+        with mock.patch.dict(os.environ, KELED_REMOTE_HOST=remote), \
+                mock.patch("socket.gethostname", return_value=machine):
+            return own_page.is_known_host(host)
+
+    def test_known(self):
+        for host in ("127.0.0.1:8080", "[::1]:8080", "[fe80::1%eth0]", "localhost",
+                     "LOCALHOST.:8080", "my-pc", "My-PC.local:8080"):
+            with self.subTest(host):
+                self.assertTrue(self.known(host))
+
+    def test_not_known(self):
+        for host in ("", ":8080", "[", "my-pc.strange-website.example", "xmy-pc", "desk"):
+            with self.subTest(host):
+                self.assertFalse(self.known(host))
+
+    def test_umlaut(self):
+        self.assertTrue(self.known("xn--bro-pc-3ya:8080", machine="BÜRO-PC"))
+
+    def test_set_name_as_a_person_types_it(self):
+        for typed in ("desk.example", "Desk.Example.", "https://desk.example:8080/", " desk.example "):
+            with self.subTest(typed):
+                self.assertTrue(self.known("desk.example:8080", remote=typed))
+                self.assertFalse(self.known("other.example:8080", remote=typed))
+
+    def test_start_bat_name_opens_nothing_more(self):
+        import own_page
+        for remote in ("localhost", "127.0.0.1"):
+            with self.subTest(remote), mock.patch.dict(os.environ, KELED_REMOTE_HOST=remote):
+                self.assertFalse(own_page.is_own_page(f"https://{remote}", remote, "http"))
 
 
 if __name__ == "__main__":
