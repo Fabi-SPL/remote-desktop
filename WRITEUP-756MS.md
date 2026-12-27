@@ -66,7 +66,7 @@ I also swapped libx264 for `h264_nvenc` with `preset=p1`, `tune=ull`, `rc-lookah
 
 The last measured session captured at 30.0 fps and delivered 8.6 fps to the browser, with 42.5 ms spent inside `recv()` and a 70.4 ms pipeline gap per frame. It is watchable, input feels close to immediate at lower resolutions, and 1080p30 is not there. The remaining bottleneck is the Python RTP send path, which is why there is now a second host built on GStreamer `webrtcbin` with a zero-copy D3D11 capture and encode path.
 
-There is also no authentication of any kind. Anyone who reaches the port gets keyboard and mouse. I run it inside a tailnet and that tailnet is the entire security model.
+There is also no authentication of any kind. Anyone who reaches the port gets keyboard and mouse. I run it inside a tailnet, which keeps other people out, and the server turns away pages from other websites.
 
 ## The thing I would say in an interview
 

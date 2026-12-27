@@ -59,6 +59,9 @@ from gst_pipeline   import (
     GstWebRTCPipeline, ensure_gst_initialized, shutdown_gst,
 )
 
+sys.path.append(str(Path(__file__).resolve().parent.parent / "shared"))
+from own_page       import only_own_page, no_frames
+
 CLIENT_DIR = Path(__file__).parent.parent / "client"
 CERT_DIR   = Path(__file__).parent.parent / "certs"
 CERT_FILE  = CERT_DIR / "keled.crt"
@@ -309,14 +312,11 @@ async def diag_handler(request: web.Request) -> web.Response:
         "active_sessions": len(_sessions),
         "recent_events":   eventlog.snapshot(80),
     }
-    return web.json_response(snap, headers={
-        "Access-Control-Allow-Origin": "*",
-        "Cache-Control": "no-store",
-    })
+    return web.json_response(snap, headers={"Cache-Control": "no-store"})
 
 
 async def healthz_handler(request: web.Request) -> web.Response:
-    return web.Response(text="ok", headers={"Access-Control-Allow-Origin": "*"})
+    return web.Response(text="ok")
 
 
 # ═════════════════════════════════════════════════════════════════════════
@@ -518,7 +518,8 @@ def main():
 
     pre = preflight(args.port)
 
-    app = web.Application()
+    app = web.Application(middlewares=[only_own_page])
+    app.on_response_prepare.append(no_frames)
     app["port"]      = args.port
     app["fps"]       = args.fps
     app["preflight"] = pre

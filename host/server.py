@@ -68,6 +68,9 @@ from audio_bridge   import AudioBridge
 from cursor_capture import CursorTracker
 from nvenc_patch    import apply_nvenc_patch, install_send_pacer
 
+sys.path.append(str(Path(__file__).resolve().parent.parent / "shared"))
+from own_page       import only_own_page, no_frames
+
 CLIENT_DIR = Path(__file__).parent.parent / "client"
 CERT_DIR   = Path(__file__).parent.parent / "certs"
 CERT_FILE  = CERT_DIR / "keled.crt"
@@ -313,14 +316,11 @@ async def diag_handler(request: web.Request) -> web.Response:
         "active_pcs":  len(_pcs),
         "recent_events": eventlog.snapshot(80),
     }
-    return web.json_response(snap, headers={
-        "Access-Control-Allow-Origin": "*",
-        "Cache-Control": "no-store",
-    })
+    return web.json_response(snap, headers={"Cache-Control": "no-store"})
 
 
 async def healthz_handler(request: web.Request) -> web.Response:
-    return web.Response(text="ok", headers={"Access-Control-Allow-Origin": "*"})
+    return web.Response(text="ok")
 
 
 # ═════════════════════════════════════════════════════════════════════════
@@ -538,7 +538,8 @@ def main():
 
     pre = preflight(args.port)
 
-    app = web.Application()
+    app = web.Application(middlewares=[only_own_page])
+    app.on_response_prepare.append(no_frames)
     app["port"]      = args.port
     app["fps"]       = args.fps
     app["preflight"] = pre
